@@ -107,7 +107,7 @@ async function api(url) {
 async function loadList() {
   $("#msg").textContent = "Cargando biblioteca…";
   try {
-    const folder = $("#folder").value.trim();
+    const raw = $("#folder").value.trim(), m = raw.match(/folders\/([\w-]+)/), folder = m ? m[1] : raw;
     let q = "(mimeType='application/pdf' or mimeType='application/octet-stream' or mimeType='application/zip' or mimeType='application/vnd.comicbook+zip' or name contains 'cbz') and trashed=false";
     if (folder) q += ` and '${folder}' in parents`;
     files = []; let page = "";
