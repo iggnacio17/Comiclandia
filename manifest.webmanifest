@@ -1,0 +1,16 @@
+{
+  "name": "ComicLandia",
+  "short_name": "ComicLandia",
+  "description": "Mi lector personal de cómics y mangas desde Google Drive",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#161a35",
+  "theme_color": "#ffc93c",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

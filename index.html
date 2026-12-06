@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>ComicLandia</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#ffc93c">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Bangers&family=DM+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--ink:#161a35;--pap:#eef1f8;--red:#e63946;--yel:#ffc93c}
@@ -623,6 +627,9 @@ if (lib && lib.files.some(isPriv)) {
   libx = { files: (libx ? libx.files : []).concat(lib.files.filter(isPriv)) }; lib.files = lib.files.filter(f => !isPriv(f));
   LS.setItem("lib", JSON.stringify(lib)); LS.setItem("libx", JSON.stringify(libx));
 }
+
+/* ---------- App instalable ---------- */
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 /* ---------- Inicio ---------- */
 window.onpopstate = () => { openS = null; render() };
