@@ -37,7 +37,7 @@ h2{display:inline-block;margin:2rem 0 1rem;padding:.1rem .8rem;background:var(--
 .empty{text-align:center;padding:4rem 1rem}
 .empty p{margin:.5rem 0 1.2rem}
 #msg{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--yel);padding:.6rem 1rem;font-weight:600;max-width:90%}
-#cfgp{position:fixed;inset:0;z-index:20;background:#161a35cc;display:flex;align-items:center;justify-content:center;padding:1rem}
+#cfgp,#mvp{position:fixed;inset:0;z-index:20;background:#161a35cc;display:flex;align-items:center;justify-content:center;padding:1rem}
 .box{background:var(--pap);border:4px solid var(--ink);box-shadow:8px 8px 0 var(--yel);padding:1.2rem;width:100%;max-width:520px}
 .box h2{margin-top:0}
 .box label{display:block;font-weight:600;margin:.8rem 0 .25rem}
@@ -51,6 +51,12 @@ h2{display:inline-block;margin:2rem 0 1rem;padding:.1rem .8rem;background:var(--
 .pg{background:#101222;width:100%}
 .pg canvas,.pg img{display:block;width:100%;height:auto}
 .zone{position:absolute;top:0;bottom:0;width:30%;z-index:2;cursor:pointer}
+.btn.on{background:var(--ink);color:var(--yel)}
+.ck{position:absolute;left:0;top:0;background:var(--red);color:#fff;font-weight:700;padding:.1rem .5rem;border-right:3px solid var(--ink);border-bottom:3px solid var(--ink)}
+.cov.sel{outline:5px solid var(--red);outline-offset:-5px}
+#orgbar{position:fixed;left:0;right:0;bottom:0;z-index:15;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;background:var(--yel);border-top:4px solid var(--ink);padding:.6rem 1rem calc(.6rem + env(safe-area-inset-bottom,0px))}
+#orgbar span{flex:1;font-weight:700}
+.hint{font-size:.88rem;opacity:.8;margin:.8rem 0 0}
 </style>
 </head>
 <body>
@@ -59,6 +65,7 @@ h2{display:inline-block;margin:2rem 0 1rem;padding:.1rem .8rem;background:var(--
   <header id="top">
     <h1>ComicLandia</h1>
     <input id="q" type="search" placeholder="Buscar cómic, serie o carpeta" aria-label="Buscar">
+    <button class="btn" id="org">Organizar</button>
     <button class="btn" id="sync" title="Actualizar biblioteca" aria-label="Actualizar biblioteca">↻</button>
     <button class="btn" id="cfg" title="Ajustes" aria-label="Ajustes">⚙</button>
   </header>
@@ -76,9 +83,23 @@ h2{display:inline-block;margin:2rem 0 1rem;padding:.1rem .8rem;background:var(--
     <div class="row">
       <button class="btn main" id="save">Guardar y actualizar</button>
       <button class="btn" id="local">Abrir archivo local</button>
+      <button class="btn" id="share">Copiar enlace para otro dispositivo</button>
+      <button class="btn" id="unhide">Restaurar ocultos</button>
       <button class="btn" id="close">Cerrar</button>
     </div>
     <input type="file" id="file" accept=".pdf,.cbz,.cbr,application/pdf" hidden>
+  </div>
+</div>
+
+<div id="mvp" hidden>
+  <div class="box">
+    <h2>Mover a…</h2>
+    <label for="mcat">Categoría (pestaña)</label>
+    <input id="mcat" list="cats" autocomplete="off"><datalist id="cats"></datalist>
+    <label for="mgrp">Serie o sección</label>
+    <input id="mgrp" list="grps" autocomplete="off"><datalist id="grps"></datalist>
+    <p class="hint">Si dejas la serie vacía, la app la deduce por el nombre. "Automático" borra tu cambio manual.</p>
+    <div class="row"><button class="btn main" id="mok">Mover</button><button class="btn" id="mauto">Automático</button><button class="btn" id="mno">Cancelar</button></div>
   </div>
 </div>
 
@@ -96,6 +117,12 @@ h2{display:inline-block;margin:2rem 0 1rem;padding:.1rem .8rem;background:var(--
     <div id="pages"></div>
   </div>
 </div>
+<div id="orgbar" hidden>
+  <span id="cnt">0 seleccionados</span>
+  <button class="btn" id="omove">Mover a…</button>
+  <button class="btn" id="ohide">Ocultar</button>
+  <button class="btn main" id="odone">Listo</button>
+</div>
 <div id="msg" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -108,18 +135,19 @@ const J = (k, d) => { try { return JSON.parse(LS.getItem(k)) ?? d } catch { retu
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e };
 const nat = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 const folderId = r => { const m = (r || "").match(/folders\/([\w-]+)/); return m ? m[1] : (r || "").trim() };
-const SC = "https://www.googleapis.com/auth/drive.readonly";
+const SC = "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file";
 pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
 let token = null, lib = J("lib", null), tab = LS.getItem("tab") || "Todo", queue = Promise.resolve();
 let pdf = null, docId = "", cur = 1, mode = LS.getItem("mode") || "scroll", width = +LS.getItem("width") || 900, obs1, obs2;
-{ const t = J("tok", null); if (t && t.exp > Date.now()) token = t.t; }
+{ const t = J("tok2", null); if (t && t.exp > Date.now()) token = t.t; }
+let meta = J("meta", { t: 0, hide: {}, over: {} }), org = false, sel = new Set(), placed = [], pushT;
 
 function say(m, ms) { const e = $("#msg"); e.textContent = m; e.hidden = !m; if (ms) setTimeout(() => { if (e.textContent === m) e.hidden = true }, ms) }
 
 /* ---------- Sesión (se pide solo al leer o actualizar) ---------- */
 function ensureToken() {
-  if (token && J("tok", {}).exp > Date.now()) return Promise.resolve(true);
+  if (token && J("tok2", {}).exp > Date.now()) return Promise.resolve(true);
   const cid = LS.getItem("cid");
   if (!cid) { openCfg(); return Promise.resolve(false) }
   if (!window.google) { say("No cargó el servicio de Google. Revisa tu conexión.", 4000); return Promise.resolve(false) }
@@ -128,7 +156,7 @@ function ensureToken() {
     callback: r => {
       if (!r.access_token) return res(false);
       token = r.access_token;
-      LS.setItem("tok", JSON.stringify({ t: token, exp: Date.now() + (r.expires_in - 120) * 1000 }));
+      LS.setItem("tok2", JSON.stringify({ t: token, exp: Date.now() + (r.expires_in - 120) * 1000 }));
       res(true); loadCovers();
     },
     error_callback: () => res(false)
@@ -137,7 +165,7 @@ function ensureToken() {
 
 async function api(u) {
   const r = await fetch(u, { headers: { Authorization: "Bearer " + token } });
-  if (r.status === 401) { token = null; LS.removeItem("tok"); throw Error("La sesión expiró. Vuelve a tocar.") }
+  if (r.status === 401) { token = null; LS.removeItem("tok2"); throw Error("La sesión expiró. Vuelve a tocar.") }
   if (!r.ok) throw Error("Error de Drive (" + r.status + ")");
   return r;
 }
@@ -166,7 +194,7 @@ async function sync() {
       }
       if (ok) files.push({ id: f.id, n: f.name.replace(/\.(pdf|cbz|cbr)$/i, ""), p, t: f.thumbnailLink || "", c: /\.(cbz|cbr)$/i.test(f.name) });
     });
-    lib = { files }; LS.setItem("lib", JSON.stringify(lib)); say(""); render();
+    lib = { files }; LS.setItem("lib", JSON.stringify(lib)); await pullMeta(); say(""); render(); pushMeta();
   } catch (e) { say(e.message, 5000) }
 }
 
@@ -181,31 +209,73 @@ function card(f) {
   if (img) { const i = new Image(); i.src = img; i.alt = ""; c.append(i) } else { ph(c, f.n); c.classList.add("nocov") }
   const pr = +LS.getItem("p:" + f.id);
   if (pr > 1) c.append(el("span", "bd", "pág. " + pr));
-  b.append(c, el("div", "nm", f.n)); b.onclick = () => openFile(f); return b;
+  if (org && sel.has(f.id)) { c.classList.add("sel"); c.append(el("span", "ck", "✓")) }
+  b.append(c, el("div", "nm", f.n));
+  b.onclick = () => { if (!org) return openFile(f); sel.has(f.id) ? sel.delete(f.id) : sel.add(f.id); render() };
+  return b;
+}
+
+/* Agrupación automática: ignora números y detecta palabras compartidas */
+const STOP = new Set("de del la las el los y en the of and un una vol tomo tome cap issue".split(" "));
+const norm = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const series = n => (n.replace(/[\(\[][^\)\]]*[\)\]]/g, " ").replace(/\b(vol(umen|ume)?|tomo|tome|cap([ií]tulo)?|issue|num(ero)?)\.?\s*\d+.*$/i, "").replace(/#?\s*\d+(\.\d+)?/g, " ").replace(/[_\-–:]+/g, " ").replace(/\s+/g, " ").trim()) || n;
+const words = s => { const m = {}; s.split(/\s+/).filter(w => { const k = norm(w); return k.length > 2 && !STOP.has(k) }).slice(0, 2).forEach(w => m[norm(w)] = w); return m };
+
+function autoGroups(fs) {
+  const ser = {}, cnt = {}, orig = {}, out = {};
+  fs.forEach(f => { const s = series(f.n), k = norm(s); (ser[k] = ser[k] || { name: s, fs: [] }).fs.push(f) });
+  Object.values(ser).forEach(v => Object.entries(words(v.name)).forEach(([k, w]) => { cnt[k] = (cnt[k] || 0) + 1; orig[k] = orig[k] || w }));
+  Object.values(ser).forEach(v => {
+    const ws = Object.keys(words(v.name)).filter(k => cnt[k] > 1).sort((a, b) => cnt[b] - cnt[a] || b.length - a.length);
+    const g = ws.length ? orig[ws[0]][0].toUpperCase() + orig[ws[0]].slice(1) : v.name;
+    (out[g] = out[g] || []).push(...v.fs);
+  });
+  const one = Object.keys(out).filter(g => out[g].length === 1);
+  if (one.length > 3) one.forEach(g => { (out.Sueltos = out.Sueltos || []).push(...out[g]); delete out[g] });
+  return out;
+}
+
+function place() {
+  const auto = {};
+  placed = lib.files.filter(f => !meta.hide[f.id]).map(f => {
+    const o = meta.over[f.id], x = { f, cat: (o && o[0]) || f.p[0] || "General", g: (o && o[1]) || f.p.slice(1).join(" › ") };
+    if (!x.g) (auto[x.cat] = auto[x.cat] || []).push(x);
+    return x;
+  });
+  Object.values(auto).forEach(xs => {
+    const m = new Map(xs.map(x => [x.f, x]));
+    Object.entries(autoGroups(xs.map(x => x.f))).forEach(([g, fs]) => fs.forEach(f => m.get(f).g = g));
+  });
 }
 
 function render() {
   const L = $("#lib"), T = $("#tabs"); L.replaceChildren(); T.replaceChildren();
+  $("#orgbar").hidden = !org; $("#org").classList.toggle("on", org);
   if (!lib || !lib.files.length) {
     const e = el("div", "empty"); e.append(el("h2", null, lib ? "Sin cómics" : "Tu biblioteca"));
     e.append(el("p", null, lib ? "No encontré PDF ni CBZ en esa carpeta." : "Conecta tu Google Drive para ver tus cómics."));
     const b = el("button", "btn main", lib ? "Actualizar" : "Entrar con Google"); b.onclick = () => LS.getItem("cid") ? sync() : openCfg();
     e.append(b); L.append(e); return;
   }
-  const q = $("#q").value.trim().toLowerCase(), cats = [...new Set(lib.files.map(f => f.p[0] || "General"))].sort(nat);
+  place();
+  const q = $("#q").value.trim().toLowerCase(), cats = [...new Set(placed.map(x => x.cat))].sort(nat);
   if (!cats.includes(tab)) tab = "Todo";
   if (cats.length > 1) ["Todo", ...cats].forEach(c => { const b = el("button", "tab" + (c === tab ? " on" : ""), c); b.onclick = () => { tab = c; LS.setItem("tab", c); render() }; T.append(b) });
   else tab = "Todo";
-  const section = (t, a) => { const s = el("section"), g = el("div", "grid"); a.forEach(f => g.append(card(f))); s.append(el("h2", null, t), g); L.append(s) };
-  const fs = lib.files.filter(f => (tab === "Todo" || (f.p[0] || "General") === tab) && (!q || (f.n + " " + f.p.join(" ")).toLowerCase().includes(q)));
-  if (!fs.length) { L.append(el("p", "empty", "No encontré nada con esa búsqueda.")); return }
-  if (!q) {
-    const rec = lib.files.filter(f => +LS.getItem("p:" + f.id) > 1 && LS.getItem("l:" + f.id)).sort((a, b) => LS.getItem("l:" + b.id) - LS.getItem("l:" + a.id)).slice(0, 8);
+  const section = (t, a) => {
+    const s = el("section"), g = el("div", "grid"), h = el("h2", null, t);
+    if (org) { h.style.cursor = "pointer"; h.title = "Seleccionar toda la sección"; h.onclick = () => { const all = a.every(f => sel.has(f.id)); a.forEach(f => all ? sel.delete(f.id) : sel.add(f.id)); render() } }
+    a.forEach(f => g.append(card(f))); s.append(h, g); L.append(s);
+  };
+  const xs = placed.filter(x => (tab === "Todo" || x.cat === tab) && (!q || (x.f.n + " " + x.cat + " " + x.g).toLowerCase().includes(q)));
+  if (!xs.length) { L.append(el("p", "empty", "No hay nada que mostrar aquí.")); return }
+  if (!q && !org) {
+    const rec = placed.map(x => x.f).filter(f => +LS.getItem("p:" + f.id) > 1 && LS.getItem("l:" + f.id)).sort((a, b) => LS.getItem("l:" + b.id) - LS.getItem("l:" + a.id)).slice(0, 8);
     if (rec.length) section("Seguir leyendo", rec);
   }
-  const g = {};
-  fs.forEach(f => { const k = (tab === "Todo" ? f.p : f.p.slice(1)).join(" › ") || (tab === "Todo" ? "General" : tab); (g[k] = g[k] || []).push(f) });
+  const g = {}; xs.forEach(x => (g[x.g] = g[x.g] || []).push(x.f));
   Object.keys(g).sort(nat).forEach(k => section(k, g[k].sort((a, b) => nat(a.n, b.n))));
+  $("#cnt").textContent = sel.size + (sel.size === 1 ? " seleccionado" : " seleccionados");
   loadCovers();
 }
 $("#q").oninput = render;
@@ -245,7 +315,7 @@ async function openFile(f) {
 }
 
 /* ---------- Ajustes ---------- */
-function openCfg() { $("#cid").value = LS.getItem("cid") || ""; $("#folder").value = LS.getItem("folder") || ""; $("#cfgp").hidden = false }
+function openCfg() { $("#cid").value = LS.getItem("cid") || ""; $("#folder").value = LS.getItem("folder") || ""; $("#unhide").textContent = "Restaurar ocultos (" + Object.keys(meta.hide).length + ")"; $("#cfgp").hidden = false }
 $("#cfg").onclick = openCfg;
 $("#close").onclick = () => $("#cfgp").hidden = true;
 $("#sync").onclick = () => LS.getItem("cid") ? sync() : openCfg();
@@ -341,7 +411,66 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowLeft") show(cur - 1);
 });
 
+/* ---------- Organizar ---------- */
+function saveMeta() { meta.t = Date.now(); LS.setItem("meta", JSON.stringify(meta)); LS.setItem("dirty", "1"); clearTimeout(pushT); pushT = setTimeout(pushMeta, 1500) }
+$("#org").onclick = () => { org = !org; sel.clear(); render() };
+$("#odone").onclick = () => { org = false; sel.clear(); render() };
+$("#ohide").onclick = () => { if (!sel.size) return say("Selecciona primero uno o más cómics.", 3000); sel.forEach(id => meta.hide[id] = 1); sel.clear(); saveMeta(); render(); say("Ocultos de la biblioteca. Se restauran en Ajustes.", 4000) };
+$("#omove").onclick = () => {
+  if (!sel.size) return say("Selecciona primero uno o más cómics.", 3000);
+  const opts = a => [...new Set(a)].sort(nat).map(v => { const o = el("option"); o.value = v; return o });
+  $("#cats").replaceChildren(...opts(placed.map(x => x.cat))); $("#grps").replaceChildren(...opts(placed.map(x => x.g)));
+  $("#mcat").value = tab === "Todo" ? "" : tab; $("#mgrp").value = ""; $("#mvp").hidden = false;
+};
+$("#mno").onclick = () => $("#mvp").hidden = true;
+$("#mok").onclick = () => {
+  const c = $("#mcat").value.trim(), g = $("#mgrp").value.trim();
+  sel.forEach(id => { const x = placed.find(x => x.f.id === id); meta.over[id] = [c || (x ? x.cat : ""), g] });
+  sel.clear(); saveMeta(); $("#mvp").hidden = true; render();
+};
+$("#mauto").onclick = () => { sel.forEach(id => delete meta.over[id]); sel.clear(); saveMeta(); $("#mvp").hidden = true; render() };
+$("#unhide").onclick = () => { meta.hide = {}; saveMeta(); render(); $("#cfgp").hidden = true; say("Cómics restaurados.", 3000) };
+$("#share").onclick = async () => {
+  const cid = $("#cid").value.trim(); if (!cid) return say("Primero escribe tu Client ID.", 3000);
+  const u = location.origin + location.pathname + "#cfg=" + btoa(JSON.stringify({ c: cid, f: folderId($("#folder").value) }));
+  try { await navigator.clipboard.writeText(u); say("Enlace copiado. Ábrelo en tu otro dispositivo (mándatelo por WhatsApp).", 7000) } catch { prompt("Copia este enlace:", u) }
+};
+
+/* ---------- Organización guardada en tu Drive (sincroniza entre dispositivos) ---------- */
+const CFG = "comiclandia-config.json";
+async function cloudId() {
+  let id = LS.getItem("cfgid"); if (id) return id;
+  const d = await (await api("https://www.googleapis.com/drive/v3/files?fields=files(id)&q=" + encodeURIComponent("name='" + CFG + "' and trashed=false"))).json();
+  id = d.files[0] && d.files[0].id; if (id) LS.setItem("cfgid", id); return id;
+}
+async function pullMeta() {
+  try {
+    const id = await cloudId(); if (!id) return;
+    const c = await (await api("https://www.googleapis.com/drive/v3/files/" + id + "?alt=media")).json();
+    if (c.t > meta.t) { meta = c; LS.setItem("meta", JSON.stringify(c)); LS.removeItem("dirty") }
+  } catch {}
+}
+async function pushMeta() {
+  if (!token || !LS.getItem("dirty")) return;
+  const h = { Authorization: "Bearer " + token };
+  try {
+    const id = await cloudId();
+    if (id) {
+      const r = await fetch("https://www.googleapis.com/upload/drive/v3/files/" + id + "?uploadType=media", { method: "PATCH", headers: { ...h, "Content-Type": "application/json" }, body: JSON.stringify(meta) });
+      if (!r.ok) { LS.removeItem("cfgid"); return }
+    } else {
+      const b = "cl" + Date.now();
+      const r = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id", { method: "POST", headers: { ...h, "Content-Type": "multipart/related; boundary=" + b },
+        body: `--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ name: CFG })}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(meta)}\r\n--${b}--` });
+      const d = await r.json(); if (!d.id) return; LS.setItem("cfgid", d.id);
+    }
+    LS.removeItem("dirty");
+  } catch {}
+}
+
 /* ---------- Inicio ---------- */
+{ const m = location.hash.match(/#cfg=(.+)/);
+  if (m) try { const c = JSON.parse(atob(m[1])); LS.setItem("cid", c.c); LS.setItem("folder", c.f || ""); history.replaceState(null, "", location.pathname); say("Configuración cargada. Toca \"Entrar con Google\".", 6000) } catch {} }
 render();
 if (!LS.getItem("cid")) openCfg(); else if (token) sync();
 </script>
