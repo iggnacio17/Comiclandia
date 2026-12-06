@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mi lector de manga</title>
+<style>
+:root{--bg:#14161a;--panel:#1d2027;--line:#2c313b;--tx:#e8e6e1;--mu:#8d93a0;--ac:#e4572e}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 Georgia,"Times New Roman",serif}
+button,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.55rem .9rem;cursor:pointer}
+button.main{background:var(--ac);border-color:var(--ac);color:#fff}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+input{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.55rem .7rem;width:100%}
+[hidden]{display:none!important}
+#home{max-width:640px;margin:0 auto;padding:1.5rem 1rem 4rem}
+h1{font-size:1.9rem;margin:.5rem 0 1.2rem}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:1rem;margin-bottom:1rem}
+.card label{display:block;color:var(--mu);font-size:.9rem;margin:.6rem 0 .25rem}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.8rem}
+#list{list-style:none;padding:0;margin:1rem 0}
+#list li{display:flex;justify-content:space-between;gap:1rem;padding:.8rem .2rem;border-bottom:1px solid var(--line);cursor:pointer}
+#list li:hover{color:var(--ac)}
+#list small{color:var(--mu);white-space:nowrap}
+#msg{color:var(--mu);font-size:.95rem}
+#reader{position:fixed;inset:0;display:flex;flex-direction:column;background:#000}
+#bar{display:flex;align-items:center;gap:.5rem;padding:.4rem .6rem;padding-top:calc(.4rem + env(safe-area-inset-top,0px));background:var(--panel);border-bottom:1px solid var(--line)}
+#bar span{flex:1;text-align:center;color:var(--mu);font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#view{flex:1;overflow:auto;position:relative}
+#pages{max-width:var(--w,900px);margin:0 auto}
+.pg{background:#0b0b0b;width:100%}
+.pg canvas,.pg img{display:block;width:100%;height:auto}
+.zone{position:absolute;top:0;bottom:0;width:30%;z-index:2;cursor:pointer}
+</style>
+</head>
+<body>
+
+<div id="home">
+  <h1>Mi lector de manga</h1>
+
+  <div class="card" id="setup">
+    <label for="cid">Client ID de Google (OAuth)</label>
+    <input id="cid" placeholder="123456-abc.apps.googleusercontent.com" autocomplete="off">
+    <label for="folder">ID de carpeta de Drive (opcional)</label>
+    <input id="folder" placeholder="Vacío = todos los PDF de tu Drive" autocomplete="off">
+    <div class="row">
+      <button class="main" id="login">Conectar con Google Drive</button>
+      <button id="local">Abrir archivo de este dispositivo</button>
+    </div>
+    <input type="file" id="file" accept=".pdf,.cbz,application/pdf" hidden>
+  </div>
+
+  <div id="msg"></div>
+  <input id="q" placeholder="Buscar por nombre" hidden>
+  <ul id="list"></ul>
+</div>
+
+<div id="reader" hidden>
+  <div id="bar">
+    <button id="back" aria-label="Volver a la biblioteca">Volver</button>
+    <span id="title"></span>
+    <button id="mode">Cascada</button>
+    <button id="wd" aria-label="Más ancho">+</button>
+    <button id="wn" aria-label="Más estrecho">−</button>
+  </div>
+  <div id="view">
+    <div class="zone" id="zl" style="left:0" hidden></div>
+    <div class="zone" id="zr" style="right:0" hidden></div>
+    <div id="pages"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+const $ = s => document.querySelector(s);
+const LS = (() => { try { return localStorage } catch { return {getItem(){return null},setItem(){}} } })();
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+let token = null, files = [], pdf = null, docId = "", cur = 1, mode = LS.getItem("mode") || "scroll", width = +LS.getItem("width") || 900, obs1, obs2;
+
+$("#cid").value = LS.getItem("cid") || "";
+$("#folder").value = LS.getItem("folder") || "";
+
+/* ---------- Google Drive ---------- */
+$("#login").onclick = () => {
+  const cid = $("#cid").value.trim();
+  if (!cid) { $("#msg").textContent = "Pega primero tu Client ID de Google."; return; }
+  LS.setItem("cid", cid); LS.setItem("folder", $("#folder").value.trim());
+  if (!window.google) { $("#msg").textContent = "No cargó el servicio de Google. Revisa tu conexión."; return; }
+  google.accounts.oauth2.initTokenClient({
+    client_id: cid,
+    scope: "https://www.googleapis.com/auth/drive.readonly",
+    callback: r => { if (r.access_token) { token = r.access_token; loadList(); } else $("#msg").textContent = "No se pudo iniciar sesión."; }
+  }).requestAccessToken();
+};
+
+async function api(url) {
+  const r = await fetch(url, { headers: { Authorization: "Bearer " + token } });
+  if (r.status === 401) { token = null; throw new Error("La sesión expiró. Vuelve a conectar."); }
+  if (!r.ok) throw new Error("Error de Drive (" + r.status + ")");
+  return r;
+}
+
+async function loadList() {
+  $("#msg").textContent = "Cargando biblioteca…";
+  try {
+    const folder = $("#folder").value.trim();
+    let q = "(mimeType='application/pdf' or mimeType='application/octet-stream' or mimeType='application/zip' or mimeType='application/vnd.comicbook+zip' or name contains 'cbz') and trashed=false";
+    if (folder) q += ` and '${folder}' in parents`;
+    files = []; let page = "";
+    do {
+      const u = "https://www.googleapis.com/drive/v3/files?pageSize=200&orderBy=name&fields=nextPageToken,files(id,name,size)&q=" + encodeURIComponent(q) + (page ? "&pageToken=" + page : "");
+      const d = await (await api(u)).json();
+      files.push(...d.files.filter(f => /\.(pdf|cbz)$/i.test(f.name))); page = d.nextPageToken;
+    } while (page);
+    $("#msg").textContent = files.length ? "" : "No encontré PDF ni CBZ en esa ubicación.";
+    $("#q").hidden = !files.length; render();
+  } catch (e) { $("#msg").textContent = e.message; }
+}
+
+function render() {
+  const t = $("#q").value.toLowerCase(), ul = $("#list");
+  ul.replaceChildren();
+  files.filter(f => f.name.toLowerCase().includes(t)).forEach(f => {
+    const li = document.createElement("li"), n = document.createElement("span"), s = document.createElement("small");
+    n.textContent = f.name.replace(/\.(pdf|cbz)$/i, "");
+    const p = LS.getItem("p:" + f.id);
+    s.textContent = (p ? "pág. " + p + " · " : "") + (f.size ? (f.size / 1048576).toFixed(0) + " MB" : "");
+    li.append(n, s);
+    li.onclick = () => openDrive(f);
+    ul.append(li);
+  });
+}
+$("#q").oninput = render;
+
+async function openDrive(f) {
+  $("#msg").textContent = "Descargando " + f.name + "…";
+  try {
+    const r = await api("https://www.googleapis.com/drive/v3/files/" + f.id + "?alt=media");
+    const buf = await r.arrayBuffer();
+    $("#msg").textContent = "";
+    openDoc(buf, f.id, f.name.replace(/\.(pdf|cbz)$/i, ""), /\.cbz$/i.test(f.name));
+  } catch (e) { $("#msg").textContent = e.message; }
+}
+
+/* ---------- Archivo local ---------- */
+$("#local").onclick = () => $("#file").click();
+$("#file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  openDoc(await f.arrayBuffer(), "local:" + f.name, f.name.replace(/\.(pdf|cbz)$/i, ""), /\.cbz$/i.test(f.name));
+  e.target.value = "";
+};
+
+/* ---------- Lector ---------- */
+async function openDoc(buf, id, name, cbz) {
+  try {
+    if (cbz) {
+      const z = await JSZip.loadAsync(buf);
+      const es = Object.values(z.files)
+        .filter(f => !f.dir && !f.name.includes("__MACOSX") && /\.(jpe?g|png|webp|gif|avif)$/i.test(f.name))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      if (!es.length) throw 0;
+      pdf = { cbz: true, numPages: es.length, entries: es, urls: [], destroy() { this.urls.forEach(u => URL.revokeObjectURL(u)); } };
+    } else pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  } catch { $("#msg").textContent = "No se pudo abrir ese archivo."; return; }
+  docId = id; cur = Math.min(+LS.getItem("p:" + id) || 1, pdf.numPages);
+  $("#title").textContent = name;
+  $("#home").hidden = true; $("#reader").hidden = false;
+  layout();
+}
+
+async function draw(n, el) {
+  if (el.dataset.done) return; el.dataset.done = 1;
+  if (pdf.cbz) {
+    const img = new Image();
+    img.src = URL.createObjectURL(await pdf.entries[n - 1].async("blob"));
+    pdf.urls.push(img.src);
+    await img.decode().catch(() => {});
+    el.style.aspectRatio = img.naturalWidth + "/" + img.naturalHeight;
+    el.replaceChildren(img);
+    return;
+  }
+  const page = await pdf.getPage(n), v1 = page.getViewport({ scale: 1 });
+  const sc = Math.min(Math.max(el.clientWidth, 300) * Math.min(devicePixelRatio || 1, 2) / v1.width, 3);
+  const vp = page.getViewport({ scale: sc }), c = document.createElement("canvas");
+  c.width = vp.width; c.height = vp.height;
+  await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+  el.style.aspectRatio = c.width + "/" + c.height;
+  el.replaceChildren(c);
+}
+
+function setCur(n) {
+  cur = n; LS.setItem("p:" + docId, n);
+  $("#mode").textContent = mode === "scroll" ? "Cascada" : "Página " + n + "/" + pdf.numPages;
+}
+
+async function layout() {
+  obs1 && obs1.disconnect(); obs2 && obs2.disconnect();
+  const box = $("#pages"), v = $("#view");
+  box.replaceChildren(); box.style.setProperty("--w", width + "px");
+  $("#zl").hidden = $("#zr").hidden = mode === "scroll";
+  if (mode === "scroll") {
+    const v1 = pdf.cbz ? { width: 2, height: 3 } : (await pdf.getPage(1)).getViewport({ scale: 1 });
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const d = document.createElement("div");
+      d.className = "pg"; d.dataset.n = i; d.style.aspectRatio = v1.width + "/" + v1.height;
+      box.append(d);
+    }
+    obs1 = new IntersectionObserver(es => es.forEach(e => e.isIntersecting && draw(+e.target.dataset.n, e.target)), { root: v, rootMargin: "1500px 0px" });
+    obs2 = new IntersectionObserver(es => es.forEach(e => e.isIntersecting && setCur(+e.target.dataset.n)), { root: v, rootMargin: "-50% 0px -50% 0px" });
+    [...box.children].forEach(d => { obs1.observe(d); obs2.observe(d); });
+    const t = box.children[cur - 1];
+    t && t.scrollIntoView();
+    setTimeout(() => t && t.scrollIntoView(), 300);
+    setCur(cur);
+  } else show(cur);
+  $("#mode").textContent = mode === "scroll" ? "Cascada" : "Página " + cur + "/" + pdf.numPages;
+}
+
+async function show(n) {
+  n = Math.max(1, Math.min(pdf.numPages, n));
+  const box = $("#pages"), d = document.createElement("div");
+  d.className = "pg"; box.replaceChildren(d); setCur(n);
+  await draw(n, d); $("#view").scrollTop = 0;
+  if (!pdf.cbz && n < pdf.numPages) pdf.getPage(n + 1);
+}
+
+$("#zl").onclick = () => show(cur - 1);
+$("#zr").onclick = () => show(cur + 1);
+$("#mode").onclick = () => { mode = mode === "scroll" ? "page" : "scroll"; LS.setItem("mode", mode); layout(); };
+$("#wd").onclick = () => { width = Math.min(1600, width + 150); LS.setItem("width", width); layout(); };
+$("#wn").onclick = () => { width = Math.max(400, width - 150); LS.setItem("width", width); layout(); };
+$("#back").onclick = () => { $("#reader").hidden = true; $("#home").hidden = false; pdf && pdf.destroy(); pdf = null; render(); };
+document.addEventListener("keydown", e => {
+  if ($("#reader").hidden || mode !== "page") return;
+  if (e.key === "ArrowRight") show(cur + 1);
+  if (e.key === "ArrowLeft") show(cur - 1);
+});
+</script>
+</body>
+</html>
