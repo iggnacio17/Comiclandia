@@ -21,7 +21,7 @@ input{width:100%;background:#fff;border:3px solid var(--ink);padding:.55rem .7re
 #top{position:sticky;top:0;z-index:5;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;background:var(--yel);border-bottom:4px solid var(--ink);padding:.6rem 1rem;padding-top:calc(.6rem + env(safe-area-inset-top,0px))}
 h1{margin:0;font:2.1rem/1 Bangers,Impact,sans-serif;letter-spacing:.05em;color:var(--red);text-shadow:2px 2px 0 var(--ink)}
 #q{flex:1;min-width:180px}
-#tabs{display:flex;gap:.5rem;overflow-x:auto;padding:1rem 1rem 0;max-width:1100px;margin:0 auto}
+#tabs,#sub{display:flex;gap:.5rem;overflow-x:auto;padding:1rem 1rem 0;max-width:1100px;margin:0 auto}
 .tab{flex:none;background:#fff;border:3px solid var(--ink);padding:.3rem .9rem;font-weight:700;border-radius:99px}
 .tab.on{background:var(--ink);color:var(--yel)}
 #lib{max-width:1100px;margin:0 auto;padding:0 1rem 4rem}
@@ -37,7 +37,7 @@ h2{display:inline-block;margin:2rem 0 1rem;padding:.1rem .8rem;background:var(--
 .empty{text-align:center;padding:4rem 1rem}
 .empty p{margin:.5rem 0 1.2rem}
 #msg{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--yel);padding:.6rem 1rem;font-weight:600;max-width:90%}
-#cfgp,#mvp{position:fixed;inset:0;z-index:20;background:#161a35cc;display:flex;align-items:center;justify-content:center;padding:1rem}
+#cfgp,#mvp,#pwp{position:fixed;inset:0;z-index:20;background:#161a35cc;display:flex;align-items:center;justify-content:center;padding:1rem}
 .box{background:var(--pap);border:4px solid var(--ink);box-shadow:8px 8px 0 var(--yel);padding:1.2rem;width:100%;max-width:520px}
 .box h2{margin-top:0}
 .box label{display:block;font-weight:600;margin:.8rem 0 .25rem}
@@ -57,19 +57,28 @@ h2{display:inline-block;margin:2rem 0 1rem;padding:.1rem .8rem;background:var(--
 #orgbar{position:fixed;left:0;right:0;bottom:0;z-index:15;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;background:var(--yel);border-top:4px solid var(--ink);padding:.6rem 1rem calc(.6rem + env(safe-area-inset-bottom,0px))}
 #orgbar span{flex:1;font-weight:700}
 .hint{font-size:.88rem;opacity:.8;margin:.8rem 0 0}
+.tab.big{font:1.25rem Bangers,Impact,sans-serif;letter-spacing:.05em;padding:.2rem 1.1rem}
+#sub{padding-top:.7rem}
+.letters{display:flex;flex-wrap:wrap;gap:.4rem;margin:1.2rem 0 0}
+.letters .tab{padding:.1rem .6rem}
+h2{scroll-margin-top:90px}
+.cov.stack{box-shadow:5px 5px 0 var(--ink),9px 9px 0 var(--yel),12px 12px 0 var(--ink)}
+.card:hover .cov.stack{box-shadow:7px 7px 0 var(--ink),11px 11px 0 var(--yel),14px 14px 0 var(--ink)}
+h1{user-select:none;-webkit-user-select:none}
 </style>
 </head>
 <body>
 
 <div id="home">
   <header id="top">
-    <h1>ComicLandia</h1>
+    <h1 id="logo">ComicLandia</h1>
     <input id="q" type="search" placeholder="Buscar cómic, serie o carpeta" aria-label="Buscar">
     <button class="btn" id="org">Organizar</button>
     <button class="btn" id="sync" title="Actualizar biblioteca" aria-label="Actualizar biblioteca">↻</button>
     <button class="btn" id="cfg" title="Ajustes" aria-label="Ajustes">⚙</button>
   </header>
   <nav id="tabs"></nav>
+  <nav id="sub"></nav>
   <main id="lib"></main>
 </div>
 
@@ -100,6 +109,15 @@ h2{display:inline-block;margin:2rem 0 1rem;padding:.1rem .8rem;background:var(--
     <input id="mgrp" list="grps" autocomplete="off"><datalist id="grps"></datalist>
     <p class="hint">Si dejas la serie vacía, la app la deduce por el nombre. "Automático" borra tu cambio manual.</p>
     <div class="row"><button class="btn main" id="mok">Mover</button><button class="btn" id="mauto">Automático</button><button class="btn" id="mno">Cancelar</button></div>
+  </div>
+</div>
+
+<div id="pwp" hidden>
+  <div class="box">
+    <h2>Zona privada</h2>
+    <label for="pw">Contraseña</label>
+    <input id="pw" type="password" autocomplete="off">
+    <div class="row"><button class="btn main" id="pwok">Entrar</button><button class="btn" id="pwno">Cancelar</button></div>
   </div>
 </div>
 
@@ -141,7 +159,9 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs
 let token = null, lib = J("lib", null), tab = LS.getItem("tab") || "Todo", queue = Promise.resolve();
 let pdf = null, docId = "", cur = 1, mode = LS.getItem("mode") || "scroll", width = +LS.getItem("width") || 900, obs1, obs2;
 { const t = J("tok2", null); if (t && t.exp > Date.now()) token = t.t; }
-let meta = J("meta", { t: 0, hide: {}, over: {} }), org = false, sel = new Set(), placed = [], pushT;
+let meta = J("meta", { t: 0, hide: {}, over: {} }), org = false, sel = new Set(), placed = [], pushT, view = LS.getItem("view") || "home", openS = null, rnd = null, unl = false, libx = J("libx", null), taps = [];
+try { unl = sessionStorage.getItem("unl") === "1" } catch {}
+const PW = "a18bc16bc1ab7f08837cdcb03fd6897d0c9c3f8198472887df0e457e6b93481b", isPriv = f => f.p.some(x => /^mhw18$/i.test(x));
 
 function say(m, ms) { const e = $("#msg"); e.textContent = m; e.hidden = !m; if (ms) setTimeout(() => { if (e.textContent === m) e.hidden = true }, ms) }
 
@@ -173,6 +193,7 @@ async function api(u) {
 /* ---------- Biblioteca ---------- */
 async function sync() {
   if (!await ensureToken()) return;
+  if (syncing) return; syncing = true;
   say("Actualizando biblioteca…");
   try {
     const root = folderId(LS.getItem("folder"));
@@ -192,10 +213,10 @@ async function sync() {
         const d = fo[id]; if (!d) break;
         p.unshift(d.name); id = (d.parents || [])[0];
       }
-      if (ok) files.push({ id: f.id, n: f.name.replace(/\.(pdf|cbz|cbr)$/i, ""), p, t: f.thumbnailLink || "", c: /\.(cbz|cbr)$/i.test(f.name) });
+      if (ok) files.push({ id: f.id, s: +f.size || 0, n: f.name.replace(/\.(pdf|cbz|cbr)$/i, ""), p, t: f.thumbnailLink || "", c: /\.(cbz|cbr)$/i.test(f.name) });
     });
-    lib = { files }; LS.setItem("lib", JSON.stringify(lib)); await pullMeta(); say(""); render(); pushMeta();
-  } catch (e) { say(e.message, 5000) }
+    lib = { files: files.filter(f => !isPriv(f)) }; libx = { files: files.filter(isPriv) }; LS.setItem("lib", JSON.stringify(lib)); LS.setItem("libx", JSON.stringify(libx)); await pullMeta(); say(""); render(); pushMeta();
+  } catch (e) { say(e.message, 5000) } finally { syncing = false }
 }
 
 function ph(c, t) {
@@ -203,15 +224,30 @@ function ph(c, t) {
   c.style.background = `hsl(${h} 50% 38%)`; c.replaceChildren(el("span", "ph", t));
 }
 
+const paintCover = (c, f) => { const u = cov.get(f.id); if (u) { const i = new Image(); i.src = u; i.alt = ""; c.append(i) } else { ph(c, f.n); c.classList.add("nocov") } };
+
 function card(f) {
-  const b = el("button", "card"), c = el("div", "cov"), img = LS.getItem("c:" + f.id);
-  c.dataset.id = f.id;
-  if (img) { const i = new Image(); i.src = img; i.alt = ""; c.append(i) } else { ph(c, f.n); c.classList.add("nocov") }
+  const b = el("button", "card"), c = el("div", "cov");
+  c.dataset.id = f.id; paintCover(c, f);
   const pr = +LS.getItem("p:" + f.id);
   if (pr > 1) c.append(el("span", "bd", "pág. " + pr));
   if (org && sel.has(f.id)) { c.classList.add("sel"); c.append(el("span", "ck", "✓")) }
   b.append(c, el("div", "nm", f.n));
   b.onclick = () => { if (!org) return openFile(f); sel.has(f.id) ? sel.delete(f.id) : sel.add(f.id); render() };
+  return b;
+}
+
+/* Tarjeta de serie: varios tomos con el mismo nombre quedan en una sola */
+function sCard(s) {
+  if (s.fs.length === 1) return card(s.fs[0]);
+  const f = s.fs[0], b = el("button", "card"), c = el("div", "cov stack"), all = s.fs.every(x => sel.has(x.id));
+  c.dataset.id = f.id; paintCover(c, f); c.append(el("span", "bd", s.fs.length + " tomos"));
+  if (org && all) { c.classList.add("sel"); c.append(el("span", "ck", "✓")) }
+  b.append(c, el("div", "nm", s.name));
+  b.onclick = () => {
+    if (org) { s.fs.forEach(x => all ? sel.delete(x.id) : sel.add(x.id)); render() }
+    else { openS = s.k; history.pushState({ s: 1 }, ""); window.scrollTo(0, 0); render() }
+  };
   return b;
 }
 
@@ -248,8 +284,27 @@ function place() {
   });
 }
 
+const shuf = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]] } return a };
+
+function buildSeries(xs) {
+  const m = new Map();
+  xs.forEach(x => {
+    const nm = series(x.f.n), k = norm(nm); let v = m.get(k);
+    if (!v) m.set(k, v = { k, name: nm, fs: [], cats: new Set(), gs: new Set() });
+    v.fs.push(x.f); v.cats.add(x.cat); v.gs.add(x.g);
+  });
+  m.forEach(v => v.fs.sort((a, b) => nat(a.n, b.n)));
+  return [...m.values()];
+}
+
+function sect(t, ss) {
+  const s = el("section"), h = el("h2", null, t), g = el("div", "grid");
+  if (org) { h.style.cursor = "pointer"; h.title = "Seleccionar toda la sección"; h.onclick = () => { const fs = ss.flatMap(x => x.fs), all = fs.every(f => sel.has(f.id)); fs.forEach(f => all ? sel.delete(f.id) : sel.add(f.id)); render() } }
+  ss.forEach(x => g.append(sCard(x))); s.append(h, g); return s;
+}
+
 function render() {
-  const L = $("#lib"), T = $("#tabs"); L.replaceChildren(); T.replaceChildren();
+  const L = $("#lib"), T = $("#tabs"), S = $("#sub"); L.replaceChildren(); T.replaceChildren(); S.replaceChildren();
   $("#orgbar").hidden = !org; $("#org").classList.toggle("on", org);
   if (!lib || !lib.files.length) {
     const e = el("div", "empty"); e.append(el("h2", null, lib ? "Sin cómics" : "Tu biblioteca"));
@@ -257,52 +312,136 @@ function render() {
     const b = el("button", "btn main", lib ? "Actualizar" : "Entrar con Google"); b.onclick = () => LS.getItem("cid") ? sync() : openCfg();
     e.append(b); L.append(e); return;
   }
+  if (view === "priv" && !unl) view = "home";
   place();
-  const q = $("#q").value.trim().toLowerCase(), cats = [...new Set(placed.map(x => x.cat))].sort(nat);
-  if (!cats.includes(tab)) tab = "Todo";
-  if (cats.length > 1) ["Todo", ...cats].forEach(c => { const b = el("button", "tab" + (c === tab ? " on" : ""), c); b.onclick = () => { tab = c; LS.setItem("tab", c); render() }; T.append(b) });
-  else tab = "Todo";
-  const section = (t, a) => {
-    const s = el("section"), g = el("div", "grid"), h = el("h2", null, t);
-    if (org) { h.style.cursor = "pointer"; h.title = "Seleccionar toda la sección"; h.onclick = () => { const all = a.every(f => sel.has(f.id)); a.forEach(f => all ? sel.delete(f.id) : sel.add(f.id)); render() } }
-    a.forEach(f => g.append(card(f))); s.append(h, g); L.append(s);
-  };
-  const xs = placed.filter(x => (tab === "Todo" || x.cat === tab) && (!q || (x.f.n + " " + x.cat + " " + x.g).toLowerCase().includes(q)));
-  if (!xs.length) { L.append(el("p", "empty", "No hay nada que mostrar aquí.")); return }
-  if (!q && !org) {
-    const rec = placed.map(x => x.f).filter(f => +LS.getItem("p:" + f.id) > 1 && LS.getItem("l:" + f.id)).sort((a, b) => LS.getItem("l:" + b.id) - LS.getItem("l:" + a.id)).slice(0, 8);
-    if (rec.length) section("Seguir leyendo", rec);
+  const pv = view === "priv", all = buildSeries(pv ? (libx ? libx.files : []).filter(f => !meta.hide[f.id]).map(f => ({ f, cat: "Privado", g: "" })) : placed), q = norm($("#q").value.trim()), byName = (a, b) => nat(norm(a.name), norm(b.name));
+  if (q) {
+    const hits = all.filter(s => norm(s.name + " " + [...s.cats].join(" ") + " " + [...s.gs].join(" ")).includes(q)).sort(byName);
+    L.append(hits.length ? sect("Resultados", hits) : el("p", "empty", "No encontré nada con esa búsqueda."));
+  } else if (openS) {
+    const s = all.find(x => x.k === openS);
+    if (!s) { openS = null; return render() }
+    const back = el("button", "btn", "‹ Volver"), g = el("div", "grid"); back.onclick = () => history.back();
+    s.fs.forEach(f => g.append(card(f)));
+    L.append(back, el("h2", null, s.name + " · " + s.fs.length + (s.fs.length === 1 ? " tomo" : " tomos")), g);
+  } else {
+    [["home", "Inicio"], ["az", "A–Z"], ["cat", "Categorías"], ...(unl ? [["priv", "🔒 Privado"]] : [])].forEach(([v, t]) => { const b = el("button", "tab big" + (v === view ? " on" : ""), t); b.onclick = () => { view = v; if (v !== "priv") LS.setItem("view", v); render() }; T.append(b) });
+    if (view === "home") {
+      const rec = placed.map(x => x.f).filter(f => +LS.getItem("p:" + f.id) > 1 && LS.getItem("l:" + f.id)).sort((a, b) => LS.getItem("l:" + b.id) - LS.getItem("l:" + a.id)).slice(0, 6);
+      if (rec.length) L.append(sect("Seguir leyendo", rec.map(f => ({ k: f.id, name: f.n, fs: [f] }))));
+      if (!rnd) rnd = shuf(all.map(s => s.k));
+      const byk = new Map(all.map(s => [s.k, s]));
+      L.append(sect("Al azar", rnd.filter(k => byk.has(k)).slice(0, 8).map(k => byk.get(k))));
+      if (all.length > 8) { const b = el("button", "btn", "Otros 8"); b.style.marginTop = "1.5rem"; b.onclick = () => { rnd = shuf(all.map(s => s.k)); render() }; L.append(b) }
+    } else if (view === "az" || pv) {
+      const by = {}, bar = el("div", "letters");
+      [...all].sort(byName).forEach(s => { let l = norm(s.name)[0] || "#"; l = /[a-z]/.test(l) ? l.toUpperCase() : "#"; (by[l] = by[l] || []).push(s) });
+      const ls = Object.keys(by).sort((a, b) => a === "#" ? 1 : b === "#" ? -1 : a < b ? -1 : 1);
+      ls.forEach(l => { const b = el("button", "tab", l); b.onclick = () => document.getElementById("L-" + l).scrollIntoView({ behavior: "smooth", block: "start" }); bar.append(b) });
+      L.append(bar);
+      ls.forEach(l => { const x = sect(l, by[l]); x.firstChild.id = "L-" + l; L.append(x) });
+      if (pv) {
+        if (!all.length) L.append(el("p", "empty", "No hay nada en esa carpeta."));
+        const lb = el("button", "btn", "Bloquear"); lb.style.marginTop = "2rem"; lb.onclick = () => { unl = false; try { sessionStorage.removeItem("unl") } catch {} view = "home"; render() }; L.append(lb);
+      }
+    } else {
+      const cats = [...new Set(placed.map(x => x.cat))].sort(nat);
+      if (!cats.includes(tab)) tab = "Todo";
+      if (cats.length > 1) ["Todo", ...cats].forEach(c => { const b = el("button", "tab" + (c === tab ? " on" : ""), c); b.onclick = () => { tab = c; LS.setItem("tab", c); render() }; S.append(b) });
+      else tab = "Todo";
+      const g = {}; placed.filter(x => tab === "Todo" || x.cat === tab).forEach(x => (g[x.g] = g[x.g] || []).push(x));
+      Object.keys(g).sort(nat).forEach(k => L.append(sect(k, buildSeries(g[k]).sort(byName))));
+    }
   }
-  const g = {}; xs.forEach(x => (g[x.g] = g[x.g] || []).push(x.f));
-  Object.keys(g).sort(nat).forEach(k => section(k, g[k].sort((a, b) => nat(a.n, b.n))));
   $("#cnt").textContent = sel.size + (sel.size === 1 ? " seleccionado" : " seleccionados");
   loadCovers();
+  if (token && !staleTried && lib.files.some(f => f.s === undefined)) { staleTried = true; sync() }
 }
 $("#q").oninput = render;
+
+const cov = new Map(), bad = new Set(), DL = id => "https://www.googleapis.com/drive/v3/files/" + id + "?alt=media";
+let covRun = false, syncing = false, staleTried = false;
+const idb = new Promise(r => { try { const q = indexedDB.open("comiclandia", 1); q.onupgradeneeded = () => q.result.createObjectStore("c"); q.onsuccess = () => r(q.result); q.onerror = () => r(null) } catch { r(null) } });
+idb.then(d => { if (!d) return; const rq = d.transaction("c").objectStore("c").openCursor(); rq.onsuccess = () => { const c = rq.result; if (c) { cov.set(c.key, URL.createObjectURL(c.value)); c.continue() } else render() } });
 
 async function shrink(s) {
   if (s instanceof Blob) s = await createImageBitmap(s);
   const w = Math.min(300, s.width), h = s.height * w / s.width, c = el("canvas");
   c.width = w; c.height = h; c.getContext("2d").drawImage(s, 0, 0, w, h);
-  return c.toDataURL("image/jpeg", .75);
+  return new Promise(r => c.toBlob(r, "image/jpeg", .78));
 }
 
-function loadCovers() {
-  if (!token || !lib) return;
-  const seen = new Set();
-  document.querySelectorAll(".nocov").forEach(c => {
-    const id = c.dataset.id; if (seen.has(id)) return; seen.add(id);
-    const f = lib.files.find(x => x.id === id); if (!f || !f.t) return;
-    queue = queue.then(async () => {
-      try {
-        const u = f.t.replace(/=s\d+$/, "=s320");
-        const r = await fetch(u, { headers: { Authorization: "Bearer " + token } }).catch(() => fetch(u));
-        if (!r.ok) return;
-        const url = await shrink(await r.blob()); LS.setItem("c:" + id, url);
-        document.querySelectorAll('.cov[data-id="' + id + '"]').forEach(x => { const i = new Image(); i.src = url; i.alt = ""; x.style.background = ""; x.prepend(i); const p = x.querySelector(".ph"); p && p.remove() });
-      } catch {}
-    });
-  });
+async function saveCover(id, blob) {
+  cov.set(id, URL.createObjectURL(blob));
+  document.querySelectorAll('.cov[data-id="' + id + '"]').forEach(x => { const i = new Image(); i.src = cov.get(id); i.alt = ""; x.style.background = ""; x.classList.remove("nocov"); x.prepend(i); const p = x.querySelector(".ph"); p && p.remove() });
+  try { const d = await idb; d && d.transaction("c", "readwrite").objectStore("c").put(blob, id) } catch {}
+}
+
+/* Pide solo un trozo del archivo en Drive (no lo descarga entero) */
+async function rng(id, a, b) {
+  const r = await fetch(DL(id), { headers: { Authorization: "Bearer " + token, Range: "bytes=" + a + "-" + b } });
+  if (r.status !== 206) { r.body && r.body.cancel(); throw 0 }
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+/* CBZ: lee el índice del ZIP (al final del archivo) y baja solo la primera imagen */
+async function zipCover(f) {
+  const sz = f.s; if (!sz) throw 0;
+  const tl = Math.min(sz, 131072), tail = await rng(f.id, sz - tl, sz - 1), dv = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+  let e = -1; for (let i = tail.length - 22; i >= 0; i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break }
+  if (e < 0) throw 0;
+  const n = dv.getUint16(e + 10, true), cs = dv.getUint32(e + 12, true), co = dv.getUint32(e + 16, true);
+  if (co === 0xffffffff) throw 0;
+  const cd = co >= sz - tl ? tail.subarray(co - (sz - tl), co - (sz - tl) + cs) : await rng(f.id, co, co + cs - 1);
+  const cv = new DataView(cd.buffer, cd.byteOffset, cd.byteLength), es = []; let q = 0;
+  for (let i = 0; i < n && q + 46 <= cd.length; i++) {
+    if (cv.getUint32(q, true) !== 0x02014b50) break;
+    const nl = cv.getUint16(q + 28, true), xl = cv.getUint16(q + 30, true), kl = cv.getUint16(q + 32, true);
+    es.push({ name: new TextDecoder().decode(cd.subarray(q + 46, q + 46 + nl)), m: cv.getUint16(q + 10, true), c: cv.getUint32(q + 20, true), o: cv.getUint32(q + 42, true) });
+    q += 46 + nl + xl + kl;
+  }
+  const im = es.filter(x => !x.name.includes("__MACOSX") && /\.(jpe?g|png|webp|gif|avif)$/i.test(x.name)).sort((a, b) => nat(a.name, b.name))[0];
+  if (!im) throw 0;
+  const buf = await rng(f.id, im.o, Math.min(sz - 1, im.o + 30 + 1024 + im.c)), h = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const st = 30 + h.getUint16(26, true) + h.getUint16(28, true), data = buf.subarray(st, st + im.c);
+  if (im.m === 0) return new Blob([data]);
+  if (im.m !== 8) throw 0;
+  return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).blob();
+}
+
+async function thumbCover(f) {
+  if (!f.t) return null;
+  const u = f.t.replace(/=s\d+$/, "=s320"), r = await fetch(u, { headers: { Authorization: "Bearer " + token } }).catch(() => fetch(u));
+  return r.ok ? r.blob() : null;
+}
+
+async function pdfCover(f) {
+  if (!f.s || f.s > 80e6) throw 0;
+  const d = await pdfjsLib.getDocument({ url: DL(f.id), httpHeaders: { Authorization: "Bearer " + token }, disableAutoFetch: true, disableStream: true }).promise;
+  try {
+    const p = await d.getPage(1), v = p.getViewport({ scale: 300 / p.getViewport({ scale: 1 }).width }), c = el("canvas");
+    c.width = v.width; c.height = v.height; await p.render({ canvasContext: c.getContext("2d"), viewport: v }).promise; return c;
+  } finally { d.destroy() }
+}
+
+async function getCover(f) {
+  if (f.c) return zipCover(f);
+  try { const b = await thumbCover(f); if (b) return b } catch {}
+  return pdfCover(f);
+}
+
+/* Genera en segundo plano la portada de cada cómic, sin abrirlo */
+async function loadCovers() {
+  if (!token || !lib || covRun) return; covRun = true;
+  let ok = 0, fail = 0;
+  try {
+    const pf = unl && view === "priv" && libx ? libx.files : [], firsts = [...buildSeries(placed), ...buildSeries(pf.map(f => ({ f, cat: "", g: "" })))].map(s => s.fs[0]), rest = [...lib.files, ...pf].filter(f => !firsts.includes(f));
+    for (const f of [...firsts, ...rest]) {
+      if (!token) break; if (cov.has(f.id) || bad.has(f.id) || f.s === undefined) continue;
+      try { await saveCover(f.id, await shrink(await getCover(f))); ok++ } catch { bad.add(f.id); fail++ }
+    }
+  } finally { covRun = false }
+  if (fail && !ok) say("No pude leer solo la portada desde Drive. Se creará al abrir cada cómic.", 7000);
 }
 
 async function openFile(f) {
@@ -346,7 +485,7 @@ async function openDoc(buf, id, name, cbz) {
 }
 
 async function makeCover() {
-  if (docId.startsWith("local:") || LS.getItem("c:" + docId)) return;
+  if (docId.startsWith("local:") || cov.has(docId)) return;
   try {
     let s;
     if (pdf.cbz) s = await pdf.entries[0].async("blob");
@@ -354,7 +493,7 @@ async function makeCover() {
       const p = await pdf.getPage(1), v = p.getViewport({ scale: 300 / p.getViewport({ scale: 1 }).width }), c = el("canvas");
       c.width = v.width; c.height = v.height; await p.render({ canvasContext: c.getContext("2d"), viewport: v }).promise; s = c;
     }
-    LS.setItem("c:" + docId, await shrink(s));
+    await saveCover(docId, await shrink(s));
   } catch {}
 }
 
@@ -468,7 +607,25 @@ async function pushMeta() {
   } catch {}
 }
 
+/* ---------- Zona privada (candado suave: 5 toques seguidos al logo) ---------- */
+async function sha(t) { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, "0")).join("") }
+$("#logo").onclick = () => {
+  const n = Date.now(); taps = taps.filter(t => n - t < 3000); taps.push(n);
+  if (taps.length >= 5) { taps = []; if (unl) return say("La zona privada ya está abierta.", 2000); $("#pw").value = ""; $("#pwp").hidden = false; $("#pw").focus() }
+};
+$("#pwok").onclick = async () => {
+  if (await sha("comiclandia|" + $("#pw").value) === PW) { unl = true; try { sessionStorage.setItem("unl", "1") } catch {} $("#pwp").hidden = true; view = "priv"; render() }
+  else { say("Contraseña incorrecta.", 2500); $("#pw").value = "" }
+};
+$("#pw").onkeydown = e => { if (e.key === "Enter") $("#pwok").click() };
+$("#pwno").onclick = () => $("#pwp").hidden = true;
+if (lib && lib.files.some(isPriv)) {
+  libx = { files: (libx ? libx.files : []).concat(lib.files.filter(isPriv)) }; lib.files = lib.files.filter(f => !isPriv(f));
+  LS.setItem("lib", JSON.stringify(lib)); LS.setItem("libx", JSON.stringify(libx));
+}
+
 /* ---------- Inicio ---------- */
+window.onpopstate = () => { openS = null; render() };
 { const m = location.hash.match(/#cfg=(.+)/);
   if (m) try { const c = JSON.parse(atob(m[1])); LS.setItem("cid", c.c); LS.setItem("folder", c.f || ""); history.replaceState(null, "", location.pathname); say("Configuración cargada. Toca \"Entrar con Google\".", 6000) } catch {} }
 render();
