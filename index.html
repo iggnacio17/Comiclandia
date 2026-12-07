@@ -69,6 +69,15 @@ h2{scroll-margin-top:90px}
 .cov.stack{box-shadow:5px 5px 0 var(--ink),9px 9px 0 var(--yel),12px 12px 0 var(--ink)}
 .card:hover .cov.stack{box-shadow:7px 7px 0 var(--ink),11px 11px 0 var(--yel),14px 14px 0 var(--ink)}
 h1{user-select:none;-webkit-user-select:none}
+.pg{position:relative}
+.cov.ld::after,.pg:empty::after{content:"";position:absolute;border:4px solid #ffffff55;border-top-color:var(--yel);border-radius:50%;animation:sp .8s linear infinite}
+.pg:empty::after{left:50%;top:50%;width:36px;height:36px;margin:-18px 0 0 -18px}
+.cov.ld::after{left:8px;top:8px;width:24px;height:24px;border-width:3px;border-color:#ffffff77;border-top-color:#fff;background:#161a3566}
+@keyframes sp{to{transform:rotate(360deg)}}
+#dl{position:fixed;left:50%;transform:translateX(-50%);bottom:1rem;z-index:40;width:min(340px,92vw);background:var(--ink);color:var(--yel);border:3px solid var(--yel);padding:.5rem .8rem;font-weight:600;font-size:.9rem}
+#dlt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dlb{height:8px;margin-top:.35rem;background:#ffffff33}
+#dlb i{display:block;height:100%;width:0;background:var(--yel);transition:width .15s}
 </style>
 </head>
 <body>
@@ -157,6 +166,7 @@ h1{user-select:none;-webkit-user-select:none}
   <button class="btn" id="ohide">Ocultar</button>
   <button class="btn main" id="odone">Listo</button>
 </div>
+<div id="dl" hidden><div id="dlt"></div><div id="dlb"><i></i></div></div>
 <div id="msg" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -169,7 +179,8 @@ const J = (k, d) => { try { return JSON.parse(LS.getItem(k)) ?? d } catch { retu
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e };
 const nat = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 const folderId = r => { const m = (r || "").match(/folders\/([\w-]+)/); return m ? m[1] : (r || "").trim() };
-let API = (LS.getItem("api") || "").replace(/\/+$/, ""), PPW = "";
+const DEF_API = "https://comiclandia.finncrack16.workers.dev";
+let API = (LS.getItem("api") || DEF_API).replace(/\/+$/, ""), PPW = "";
 const ready = () => API || LS.getItem("cid");
 const SC = "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file";
 pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -265,7 +276,7 @@ function ph(c, t) {
   c.style.background = `hsl(${h} 50% 38%)`; c.replaceChildren(el("span", "ph", t));
 }
 
-const paintCover = (c, f) => { const u = cov.get(f.id); if (u) { const i = new Image(); i.src = u; i.alt = ""; c.append(i) } else { ph(c, f.n); c.classList.add("nocov") } };
+const paintCover = (c, f) => { const u = cov.get(f.id); if (u) { const i = new Image(); i.src = u; i.alt = ""; c.append(i) } else { ph(c, f.n); c.classList.add("nocov"); if (ldSet.has(f.id)) c.classList.add("ld") } };
 
 function card(f) {
   const b = el("button", "card"), c = el("div", "cov");
@@ -401,7 +412,14 @@ function render() {
 $("#q").oninput = render;
 
 const cov = new Map(), bad = new Set(), DL = id => API ? API + "/file/" + id : "https://www.googleapis.com/drive/v3/files/" + id + "?alt=media";
-let covRun = false, syncing = false, staleTried = false;
+let covRun = false, syncing = false, staleTried = false, dlId = "", dlName = "", dlTot = 0, dlGot = 0, dlT;
+const ldSet = new Set();
+const ld = (id, on) => { on ? ldSet.add(id) : ldSet.delete(id); document.querySelectorAll('.cov[data-id="' + id + '"]').forEach(x => x.classList.toggle("ld", on && x.classList.contains("nocov"))) };
+function dl(label, pct) {
+  $("#dl").hidden = false; $("#dlt").textContent = label + (pct == null ? " · descargando…" : " · " + Math.round(pct) + "%"); $("#dlb i").style.width = (pct == null ? 100 : pct) + "%";
+  clearTimeout(dlT); dlT = setTimeout(dlOff, pct >= 100 ? 1500 : 3500);
+}
+const dlOff = () => { clearTimeout(dlT); $("#dl").hidden = true };
 const idb = new Promise(r => { try { const q = indexedDB.open("comiclandia", 1); q.onupgradeneeded = () => q.result.createObjectStore("c"); q.onsuccess = () => r(q.result); q.onerror = () => r(null) } catch { r(null) } });
 idb.then(d => { if (!d) return; const rq = d.transaction("c").objectStore("c").openCursor(); rq.onsuccess = () => { const c = rq.result; if (c) { cov.set(c.key, URL.createObjectURL(c.value)); c.continue() } else render() } });
 
@@ -414,7 +432,7 @@ async function shrink(s) {
 
 async function saveCover(id, blob) {
   cov.set(id, URL.createObjectURL(blob));
-  document.querySelectorAll('.cov[data-id="' + id + '"]').forEach(x => { const i = new Image(); i.src = cov.get(id); i.alt = ""; x.style.background = ""; x.classList.remove("nocov"); x.prepend(i); const p = x.querySelector(".ph"); p && p.remove() });
+  document.querySelectorAll('.cov[data-id="' + id + '"]').forEach(x => { const i = new Image(); i.src = cov.get(id); i.alt = ""; x.style.background = ""; x.classList.remove("nocov", "ld"); x.prepend(i); const p = x.querySelector(".ph"); p && p.remove() });
   try { const d = await idb; d && d.transaction("c", "readwrite").objectStore("c").put(blob, id) } catch {}
 }
 
@@ -422,11 +440,13 @@ async function saveCover(id, blob) {
 async function rng(id, a, b) {
   const r = await fetch(DL(id), { headers: { ...H(), Range: "bytes=" + a + "-" + b } });
   if (r.status !== 206) { r.body && r.body.cancel(); throw 0 }
-  return new Uint8Array(await r.arrayBuffer());
+  const u = new Uint8Array(await r.arrayBuffer());
+  if (id === dlId && dlTot) { dlGot += u.length; dl(dlName, Math.min(100, dlGot / dlTot * 100)) }
+  return u;
 }
 
 /* CBZ: lee el índice del ZIP (al final del archivo) y baja solo la primera imagen */
-async function zipCover(f) {
+async function zipIndex(f) {
   const sz = f.s; if (!sz) throw 0;
   const tl = Math.min(sz, 131072), tail = await rng(f.id, sz - tl, sz - 1), dv = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
   let e = -1; for (let i = tail.length - 22; i >= 0; i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break }
@@ -441,14 +461,16 @@ async function zipCover(f) {
     es.push({ name: new TextDecoder().decode(cd.subarray(q + 46, q + 46 + nl)), m: cv.getUint16(q + 10, true), c: cv.getUint32(q + 20, true), o: cv.getUint32(q + 42, true) });
     q += 46 + nl + xl + kl;
   }
-  const im = es.filter(x => !x.name.includes("__MACOSX") && /\.(jpe?g|png|webp|gif|avif)$/i.test(x.name)).sort((a, b) => nat(a.name, b.name))[0];
-  if (!im) throw 0;
-  const buf = await rng(f.id, im.o, Math.min(sz - 1, im.o + 30 + 1024 + im.c)), h = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  return es.filter(x => !x.name.includes("__MACOSX") && /\.(jpe?g|png|webp|gif|avif)$/i.test(x.name)).sort((a, b) => nat(a.name, b.name));
+}
+async function zipRead(f, im) {
+  const buf = await rng(f.id, im.o, Math.min(f.s - 1, im.o + 30 + 1024 + im.c)), h = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const st = 30 + h.getUint16(26, true) + h.getUint16(28, true), data = buf.subarray(st, st + im.c);
   if (im.m === 0) return new Blob([data]);
   if (im.m !== 8) throw 0;
   return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).blob();
 }
+async function zipCover(f) { const im = (await zipIndex(f))[0]; if (!im) throw 0; return zipRead(f, im) }
 
 async function thumbCover(f) {
   if (!f.t) return null;
@@ -477,21 +499,42 @@ async function loadCovers() {
   let ok = 0, fail = 0;
   try {
     const pf = unl && view === "priv" && libx ? libx.files : [], firsts = [...buildSeries(placed), ...buildSeries(pf.map(f => ({ f, cat: "", g: "" })))].map(s => s.fs[0]), rest = [...lib.files, ...pf].filter(f => !firsts.includes(f));
-    for (const f of [...firsts, ...rest]) {
-      if (!token) break; if (cov.has(f.id) || bad.has(f.id) || f.s === undefined) continue;
+    const todo = [...firsts, ...rest].filter(f => !cov.has(f.id) && !bad.has(f.id) && f.s !== undefined);
+    todo.forEach(f => ld(f.id, true));
+    for (const f of todo) {
+      if (!token) break;
       try { await saveCover(f.id, await shrink(await getCover(f))); ok++ } catch { bad.add(f.id); fail++ }
+      ld(f.id, false);
     }
-  } finally { covRun = false }
+  } finally { covRun = false; [...ldSet].forEach(id => ld(id, false)) }
   if (fail && !ok) say("No pude leer solo la portada desde Drive. Se creará al abrir cada cómic.", 7000);
 }
 
+async function fetchAll(f) {
+  const r = await api(DL(f.id)), tot = +r.headers.get("content-length") || f.s || 0;
+  if (!r.body) return r.arrayBuffer();
+  const rd = r.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; dl(f.n, tot ? Math.min(100, got / tot * 100) : null) }
+  return new Blob(parts).arrayBuffer();
+}
+function openStream(f, ims) {
+  const es = ims.map(x => ({ name: x.name, async: () => { const p = x.p; x.p = null; return p ? p.then(b => b || zipRead(f, x)) : zipRead(f, x) } }));
+  pdf = { cbz: true, numPages: es.length, entries: es, urls: [], pre: n => { const x = ims[n]; if (x && !x.p) x.p = zipRead(f, x).catch(() => null) }, destroy() { this.urls.forEach(u => URL.revokeObjectURL(u)) } };
+  start(f.id, f.n);
+}
+async function openPdfStream(f) {
+  const t = pdfjsLib.getDocument({ url: DL(f.id), httpHeaders: H(), rangeChunkSize: 262144, disableAutoFetch: true, disableStream: true });
+  t.onProgress = p => { if (p.total) dl(f.n, Math.min(100, p.loaded / p.total * 100)) };
+  pdf = await t.promise; start(f.id, f.n);
+}
+/* Abre el tomo sin bajarlo entero: lee solo el índice y luego cada página al llegar a ella */
 async function openFile(f) {
   if (!await ensureToken()) return;
-  say("Descargando " + f.n + "…");
+  dlId = f.id; dlName = f.n; dlTot = f.s || 0; dlGot = 0; dl(f.n, f.s ? 0 : null);
   try {
-    const buf = await (await api(DL(f.id))).arrayBuffer();
-    say(""); await openDoc(buf, f.id, f.n, f.c);
-  } catch (e) { say(e.message, 5000) }
+    if (f.s) { try { if (f.c) { const ims = await zipIndex(f); if (ims.length) return openStream(f, ims) } else return await openPdfStream(f) } catch {} }
+    await openDoc(await fetchAll(f), f.id, f.n, f.c);
+  } catch (e) { dlOff(); say(e.message, 5000) }
 }
 
 /* ---------- Ajustes ---------- */
@@ -522,6 +565,9 @@ async function openDoc(buf, id, name, cbz) {
       pdf = { cbz: true, numPages: es.length, entries: es, urls: [], destroy() { this.urls.forEach(u => URL.revokeObjectURL(u)) } };
     } else pdf = await pdfjsLib.getDocument({ data: buf }).promise;
   } catch { say(cbz ? "No se pudo abrir. Si es un CBR de tipo RAR, conviértelo a CBZ." : "No se pudo abrir ese PDF.", 6000); return }
+  start(id, name);
+}
+function start(id, name) {
   docId = id; cur = Math.min(+LS.getItem("p:" + id) || 1, pdf.numPages);
   $("#title").textContent = name; $("#home").hidden = true; $("#reader").hidden = false;
   layout(); makeCover();
@@ -578,7 +624,7 @@ async function show(n) {
   n = Math.max(1, Math.min(pdf.numPages, n));
   const d = el("div", "pg"); $("#pages").replaceChildren(d); setCur(n);
   await draw(n, d); $("#view").scrollTop = 0;
-  if (!pdf.cbz && n < pdf.numPages) pdf.getPage(n + 1);
+  if (n < pdf.numPages) pdf.cbz ? pdf.pre && pdf.pre(n) : pdf.getPage(n + 1);
 }
 
 $("#zl").onclick = () => show(cur - 1);
@@ -586,7 +632,7 @@ $("#zr").onclick = () => show(cur + 1);
 $("#mode").onclick = () => { mode = mode === "scroll" ? "page" : "scroll"; LS.setItem("mode", mode); layout() };
 $("#wd").onclick = () => { width = Math.min(1600, width + 150); LS.setItem("width", width); layout() };
 $("#wn").onclick = () => { width = Math.max(400, width - 150); LS.setItem("width", width); layout() };
-$("#back").onclick = () => { $("#reader").hidden = true; $("#home").hidden = false; pdf && pdf.destroy && pdf.destroy(); pdf = null; render() };
+$("#back").onclick = () => { $("#reader").hidden = true; $("#home").hidden = false; pdf && pdf.destroy && pdf.destroy(); pdf = null; dlOff(); dlId = ""; render() };
 document.addEventListener("keydown", e => {
   if ($("#reader").hidden || mode !== "page") return;
   if (e.key === "ArrowRight") show(cur + 1);
